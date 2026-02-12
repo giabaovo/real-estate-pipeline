@@ -1,0 +1,9 @@
+# Tệp biến môi trường (Chứa mật khẩu, API keys)
+.env
+
+# Dữ liệu SeaweedFS (Giữ lại thư mục nhưng bỏ nội dung bên trong)
+/seaweedfs_data/*
+
+# Môi trường ảo Python
+/venv/
+.venv/

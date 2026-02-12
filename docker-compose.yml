@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:13
+    container_name: airflow_postgres
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  master:
+    image: chrislusf/seaweedfs
+    container_name: seaweed_master
+    command: 'master -ip=seaweed_master -port=9333 -defaultReplication=000'
+    ports:
+      - "9333:9333"
+      - "19333:19333"
+
+  volume:
+    image: chrislusf/seaweedfs
+    container_name: seaweed_volume
+    # Ép volume server đăng ký chính xác tên host và port với master
+    command: 'volume -mserver=seaweed_master:9333 -port=8080 -ip=seaweed_volume -max=100 -dir=/data -minFreeSpacePercent=1'
+    ports:
+      - "8081:8080"
+      - "18080:18080"
+    volumes:
+      - ./seaweedfs_data:/data
+    user: root
+    depends_on:
+      - master
+
+  filer:
+    image: chrislusf/seaweedfs
+    container_name: seaweed_filer
+    command: 'filer -master=seaweed_master:9333'
+    ports:
+      - "8888:8888"
+      - "18888:18888"
+    depends_on:
+      - master
+      - volume
+
+  # --- AIRFLOW (Bộ não điều khiển) ---
+  airflow:
+    build: . # Sẽ tìm file Dockerfile cùng cấp để cài Scrapy
+    container_name: airflow_app
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__CORE__SQL_ALCHEMY_CONN=postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+      - AIRFLOW__CORE__FERNET_KEY=${AIRFLOW_FERNET_KEY}
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - _AIRFLOW_WWW_USER_USERNAME=${AIRFLOW_WWW_USER}
+      - _AIRFLOW_WWW_USER_PASSWORD=${AIRFLOW_WWW_PASSWORD}
+      - _AIRFLOW_WWW_USER_CREATE=true
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./real_estate:/opt/airflow/real_estate_code # Map code Scrapy vào container
+      - ./scripts:/opt/airflow/scripts
+    ports:
+      - "8080:8080"
+    # Lệnh khởi tạo DB và chạy cả Webserver lẫn Scheduler cùng lúc
+    command: bash -c "airflow db init && (airflow webserver & airflow scheduler)"
